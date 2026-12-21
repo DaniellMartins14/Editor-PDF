@@ -54,17 +54,32 @@ class PDFManager:
 
         self.frame = tk.Frame(self.canvas, bg="#eeeeee")
         self.win = self.canvas.create_window((0, 0), window=self.frame, anchor="nw")
-        self.frame.bind(
-            "<Configure>",
-            lambda e: self.canvas.configure(scrollregion=self.canvas.bbox("all"))
-        )
+        self.frame.bind("<Configure>", self.update_scroll_region)
         self.canvas.bind("<Configure>", self.resize_inner)
+        self.canvas.bind_all("<MouseWheel>", self.on_mousewheel)
+        self.canvas.bind_all("<Button-4>", self.on_mousewheel)
+        self.canvas.bind_all("<Button-5>", self.on_mousewheel)
 
         self.status = tk.Label(root, text="Nenhum PDF carregado.", anchor="w")
         self.status.pack(fill="x", padx=15, pady=8)
 
     def resize_inner(self, event):
-        self.canvas.itemconfig(self.win, width=event.width)
+        self.canvas.itemconfigure(self.win, width=event.width)
+        self.root.after_idle(self.update_scroll_region)
+
+    def update_scroll_region(self, event=None):
+        self.frame.update_idletasks()
+        bbox = self.canvas.bbox(self.win)
+        if bbox:
+            self.canvas.configure(scrollregion=bbox)
+
+    def on_mousewheel(self, event):
+        if event.num == 4:
+            self.canvas.yview_scroll(-3, "units")
+        elif event.num == 5:
+            self.canvas.yview_scroll(3, "units")
+        else:
+            self.canvas.yview_scroll(int(-event.delta / 120) * 3, "units")
 
     def add_pdf(self):
         paths = filedialog.askopenfilenames(
@@ -90,7 +105,8 @@ class PDFManager:
             w.destroy()
 
         self.page_widgets = []
-        cols = max(1, self.canvas.winfo_width() // 160)
+        available_width = max(160, self.canvas.winfo_width())
+        cols = max(1, available_width // 160)
 
         for idx, (path, page_no, rotation) in enumerate(self.items):
             doc = self.pdf_cache[path]
@@ -105,7 +121,7 @@ class PDFManager:
             row, col = divmod(idx, cols)
             bg = "#cfe3ff" if idx in self.selected else "white"
             cell = tk.Frame(self.frame, bg=bg, bd=1, relief="solid", cursor="hand2")
-            cell.grid(row=row * 2, column=col, padx=8, pady=8, sticky="n")
+            cell.grid(row=row, column=col, padx=8, pady=8, sticky="n")
             cell._page_index = idx
             self.page_widgets.append(cell)
 
@@ -134,7 +150,11 @@ class PDFManager:
                 widget.bind("<B1-Motion>", self.drag_motion)
                 widget.bind("<ButtonRelease-1>", self.finish_drag)
 
+        for col in range(cols):
+            self.frame.grid_columnconfigure(col, weight=1, uniform="pages")
         self.status.config(text=f"{len(self.items)} página(s) no projeto.")
+        self.root.after_idle(self.update_scroll_region)
+        self.root.after_idle(self.canvas.update_idletasks)
 
     def start_drag(self, idx, event):
         self.drag_index = idx
