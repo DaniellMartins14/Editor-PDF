@@ -38,7 +38,7 @@ class PDFManager:
 
         info = tk.Label(
             root,
-            text="Ctrl+clique para selecionar várias páginas • Arraste uma página sobre outra para reordenar • Olho para visualizar",
+            text="Ctrl+clique para selecionar várias páginas • Arraste uma página selecionada para mover o grupo • Olho para visualizar",
             anchor="w"
         )
         info.pack(fill="x", padx=15, pady=(10, 5))
@@ -167,7 +167,9 @@ class PDFManager:
             else:
                 self.selected.add(idx)
         else:
-            if idx not in self.selected or len(self.selected) > 1:
+            # Ao iniciar o arraste sobre uma página já selecionada,
+            # mantém toda a seleção para que o grupo seja movido junto.
+            if idx not in self.selected:
                 self.selected = {idx}
         self.update_selection_appearance()
 
@@ -208,11 +210,36 @@ class PDFManager:
         self.drag_index = None
         self.drag_start = None
 
-        if target is not None and target != source:
-            item = self.items.pop(source)
-            self.items.insert(target, item)
-            self.selected.clear()
-            self.render()
+        if target is not None and self.drag_moved:
+            selected_indexes = sorted(self.selected)
+
+            # Se o destino já faz parte do grupo, não há reposicionamento.
+            if selected_indexes and target not in self.selected:
+                moving_items = [self.items[i] for i in selected_indexes]
+                selected_set = set(selected_indexes)
+
+                remaining_items = [
+                    item for i, item in enumerate(self.items)
+                    if i not in selected_set
+                ]
+
+                # Ajusta o destino porque as páginas selecionadas anteriores
+                # ao alvo serão removidas antes da inserção.
+                insert_at = target - sum(i < target for i in selected_indexes)
+                insert_at = max(0, min(insert_at, len(remaining_items)))
+
+                self.items = (
+                    remaining_items[:insert_at]
+                    + moving_items
+                    + remaining_items[insert_at:]
+                )
+
+                self.selected = set(
+                    range(insert_at, insert_at + len(moving_items))
+                )
+                self.render()
+            else:
+                self.update_selection_appearance()
         elif self.drag_moved:
             self.render()
 
