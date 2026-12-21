@@ -244,7 +244,7 @@ class PDFManager:
             self.render()
 
     def preview_page(self, idx):
-        if idx < 0 || idx >= len(self.items):
+        if idx < 0 or idx >= len(self.items):
             return
 
         viewer = tk.Toplevel(self.root)
