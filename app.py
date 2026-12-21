@@ -244,31 +244,29 @@ class PDFManager:
             self.render()
 
     def preview_page(self, idx):
-        if idx < 0 or idx >= len(self.items):
+        if idx < 0 || idx >= len(self.items):
             return
 
-        path, page_no, rotation = self.items[idx]
-        page = self.pdf_cache[path][page_no]
-        pix = page.get_pixmap(matrix=fitz.Matrix(1.5, 1.5), alpha=False)
-        img = Image.open(io.BytesIO(pix.tobytes("png")))
-        if rotation:
-            img = img.rotate(-rotation, expand=True)
-
         viewer = tk.Toplevel(self.root)
-        viewer.title(f"Visualizar página {page_no + 1}")
+        viewer.title("Visualizar páginas")
         viewer.configure(bg="#202124")
         viewer.attributes("-fullscreen", True)
         viewer.bind("<Escape>", lambda e: viewer.destroy())
 
+        current_index = [idx]
+        image_ref = [None]
+
         toolbar = tk.Frame(viewer, bg="#202124")
         toolbar.pack(fill="x")
-        tk.Label(
-            toolbar, text=f"{Path(path).name} • Página {page_no + 1}",
-            bg="#202124", fg="white", font=("Segoe UI", 12, "bold")
-        ).pack(side="left", padx=18, pady=12)
-        tk.Button(
-            toolbar, text="Fechar  ✕", command=viewer.destroy
-        ).pack(side="right", padx=15, pady=8)
+
+        title_label = tk.Label(
+            toolbar, text="", bg="#202124", fg="white",
+            font=("Segoe UI", 12, "bold")
+        )
+        title_label.pack(side="left", padx=18, pady=12)
+
+        controls = tk.Frame(toolbar, bg="#202124")
+        controls.pack(side="right", padx=12)
 
         body = tk.Frame(viewer, bg="#303134")
         body.pack(fill="both", expand=True)
@@ -280,25 +278,68 @@ class PDFManager:
         scroll_x.pack(side="bottom", fill="x")
         canvas.pack(side="left", fill="both", expand=True)
 
-        photo = ImageTk.PhotoImage(img)
-        image_id = canvas.create_image(0, 0, image=photo, anchor="nw")
-        canvas.image = photo
-        canvas.configure(scrollregion=canvas.bbox(image_id))
+        def show_page(new_index):
+            if not self.items:
+                viewer.destroy()
+                return
 
-        def fit_page(event=None):
+            new_index = max(0, min(new_index, len(self.items) - 1))
+            current_index[0] = new_index
+
+            path, page_no, rotation = self.items[new_index]
+            page = self.pdf_cache[path][page_no]
+            pix = page.get_pixmap(matrix=fitz.Matrix(1.8, 1.8), alpha=False)
+            img = Image.open(io.BytesIO(pix.tobytes("png")))
+            if rotation:
+                img = img.rotate(-rotation, expand=True)
+
             available_w = max(200, canvas.winfo_width() - 30)
             available_h = max(200, canvas.winfo_height() - 30)
             scale = min(available_w / img.width, available_h / img.height, 2.0)
             display = img.resize(
                 (max(1, int(img.width * scale)), max(1, int(img.height * scale))),
-                Image.Resampling.LANCZOS
+                getattr(Image, "Resampling", Image).LANCZOS
             )
-            canvas.image = ImageTk.PhotoImage(display)
-            canvas.delete("all")
-            canvas.create_image(0, 0, image=canvas.image, anchor="nw")
-            canvas.configure(scrollregion=canvas.bbox("all"))
 
-        viewer.after(100, fit_page)
+            image_ref[0] = ImageTk.PhotoImage(display)
+            canvas.delete("all")
+            canvas.create_image(0, 0, image=image_ref[0], anchor="nw")
+            canvas.configure(scrollregion=canvas.bbox("all"))
+            canvas.xview_moveto(0)
+            canvas.yview_moveto(0)
+
+            title_label.config(
+                text=f"{Path(path).name} • Página {page_no + 1} • {new_index + 1} de {len(self.items)}"
+            )
+            previous_button.config(state="normal" if new_index > 0 else "disabled")
+            next_button.config(
+                state="normal" if new_index < len(self.items) - 1 else "disabled"
+            )
+
+        previous_button = tk.Button(
+            controls, text="◀ Anterior",
+            command=lambda: show_page(current_index[0] - 1)
+        )
+        previous_button.pack(side="left", padx=4)
+
+        next_button = tk.Button(
+            controls, text="Próxima ▶",
+            command=lambda: show_page(current_index[0] + 1)
+        )
+        next_button.pack(side="left", padx=4)
+
+        tk.Button(
+            controls, text="Fechar ✕", command=viewer.destroy
+        ).pack(side="left", padx=4)
+
+        viewer.bind(
+            "<Left>", lambda e: show_page(current_index[0] - 1)
+        )
+        viewer.bind(
+            "<Right>", lambda e: show_page(current_index[0] + 1)
+        )
+
+        viewer.after(150, lambda: show_page(current_index[0]))
 
     def delete_selected(self):
         if not self.selected:
